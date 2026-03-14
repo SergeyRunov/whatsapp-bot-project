@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Formularz karty pobytu</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 860px; margin: 0 auto; padding: 20px; background:#f7f7f7; }
+    .card { background:#fff; border-radius:12px; padding:20px; box-shadow:0 2px 12px rgba(0,0,0,.08); }
+    .step { display:none; }
+    .step.active { display:block; }
+    .field { margin-bottom:16px; }
+    label { display:block; font-weight:600; margin-bottom:8px; }
+    input, select { width:100%; padding:10px; border:1px solid #ccc; border-radius:8px; box-sizing:border-box; }
+    input[type="checkbox"] { width:auto; }
+    .inline { display:flex; gap:8px; align-items:center; }
+    .actions { display:flex; justify-content:space-between; gap:12px; margin-top:20px; }
+    button { padding:12px 16px; border:0; border-radius:8px; cursor:pointer; }
+    .primary { background:#111827; color:#fff; }
+    .secondary { background:#e5e7eb; }
+    .error { color:#b91c1c; font-size:14px; margin-top:6px; }
+    .success { background:#ecfdf5; border:1px solid #10b981; padding:14px; border-radius:8px; margin-top:16px; }
+    .warn { background:#fff7ed; border:1px solid #fb923c; padding:14px; border-radius:8px; margin-top:16px; }
+    .progress { margin-bottom:20px; font-size:14px; color:#555; }
+    h1 { font-size:28px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Wniosek online — karta pobytu</h1>
+    <p>Wszystkie aktywne pola muszą być uzupełnione, aby przejść dalej.</p>
+    <div class="progress" id="progress"></div>
+    <form id="dynamicForm" enctype="multipart/form-data"></form>
+    <div id="result"></div>
+  </div>
+
+<script>
+let config;
+let currentStep = 0;
+let visibleSteps = [];
+const formEl = document.getElementById('dynamicForm');
+const resultEl = document.getElementById('result');
+const progressEl = document.getElementById('progress');
+
+function getCurrentAnswers() {
+  const fd = new FormData(formEl);
+  const obj = {};
+  for (const [k, v] of fd.entries()) {
+    obj[k] = v;
+  }
+  document.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+    obj[cb.name] = cb.checked ? 'true' : '';
+  });
+  return obj;
+}
+
+function isQuestionActive(question, answers) {
+  if (!question.conditions || question.conditions.length === 0) return true;
+  return question.conditions.every(c => String(answers[c.question_id] || '') === String(c.value));
+}
+
+function computeVisibleSteps() {
+  const answers = getCurrentAnswers();
+  visibleSteps = config.steps.map(step => ({
+    ...step,
+    questions: step.questions.filter(q => isQuestionActive(q, answers))
+  })).filter(step => step.questions.length > 0);
+}
+
+function renderForm() {
+  computeVisibleSteps();
+  formEl.innerHTML = '';
+  visibleSteps.forEach((step, index) => {
+    const stepDiv = document.createElement('div');
+    stepDiv.className = 'step' + (index === currentStep ? ' active' : '');
+    stepDiv.dataset.step = index;
+    let html = `<h2>${step.title}</h2>`;
+    for (const q of step.questions) {
+      html += `<div class="field"><label for="${q.id}">${q.label}${q.required ? ' *' : ''}</label>`;
+      if (q.type === 'select') {
+        html += `<select id="${q.id}" name="${q.id}"><option value="">Wybierz...</option>` +
+          q.options.map(o => `<option value="${o}">${o}</option>`).join('') + `</select>`;
+      } else if (q.type === 'file') {
+        html += `<input id="${q.id}" name="${q.id}" type="file" />`;
+      } else if (q.type === 'checkbox') {
+        html += `<div class="inline"><input id="${q.id}" name="${q.id}" type="checkbox" /><span>Zaznacz</span></div>`;
+      } else {
+        const type = q.type === 'email' ? 'email' : q.type === 'number' ? 'number' : q.type === 'date' ? 'date' : 'text';
+        html += `<input id="${q.id}" name="${q.id}" type="${type}" />`;
+      }
+      html += `<div class="error" id="err_${q.id}"></div></div>`;
+    }
+    html += `<div class="actions">`;
+    if (index > 0) html += `<button type="button" class="secondary" onclick="prevStep()">Wstecz</button>`;
+    else html += `<div></div>`;
+    if (index < visibleSteps.length - 1) html += `<button type="button" class="primary" onclick="nextStep()">Dalej</button>`;
+    else html += `<button type="button" class="primary" onclick="submitForm()">Wyślij</button>`;
+    html += `</div>`;
+    stepDiv.innerHTML = html;
+    formEl.appendChild(stepDiv);
+  });
+  progressEl.textContent = `Krok ${currentStep + 1} z ${visibleSteps.length}`;
+}
+
+function clearErrors() {
+  document.querySelectorAll('.error').forEach(el => el.textContent = '');
+}
+
+function validateCurrentStep() {
+  clearErrors();
+  const step = visibleSteps[currentStep];
+  let ok = true;
+  for (const q of step.questions) {
+    const el = formEl.querySelector(`[name="${q.id}"]`);
+    let value = '';
+    if (q.type === 'checkbox') value = el.checked ? 'true' : '';
+    else if (q.type === 'file') value = el.files[0] || null;
+    else value = el.value.trim();
+
+    if (q.required) {
+      if ((q.type === 'file' && !value) || (q.type !== 'file' && value === '')) {
+        document.getElementById(`err_${q.id}`).textContent = 'To pole jest wymagane';
+        ok = false;
+        continue;
+      }
+    }
+    if (q.type === 'email' && value) {
+      const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!re.test(value)) {
+        document.getElementById(`err_${q.id}`).textContent = 'Nieprawidłowy email';
+        ok = false;
+      }
+    }
+    if (q.validation?.regex && value && q.type !== 'file') {
+      const re = new RegExp(q.validation.regex);
+      if (!re.test(value)) {
+        document.getElementById(`err_${q.id}`).textContent = 'Nieprawidłowy format';
+        ok = false;
+      }
+    }
+  }
+  return ok;
+}
+
+window.nextStep = function() {
+  if (!validateCurrentStep()) return;
+  currentStep += 1;
+  renderForm();
+}
+window.prevStep = function() {
+  currentStep -= 1;
+  renderForm();
+}
+
+window.submitForm = async function() {
+  if (!validateCurrentStep()) return;
+  const fd = new FormData(formEl);
+  document.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+    fd.set(cb.name, cb.checked ? 'true' : '');
+  });
+  const res = await fetch('/submit', { method: 'POST', body: fd });
+  const data = await res.json();
+  if (data.status === 'APPROVED_FOR_PAYMENT') {
+    resultEl.innerHTML = `<div class="success"><strong>${data.whatsappMessage}</strong><br><br>Metody płatności: Przelew na konto, BLIK na telefon, Płatność online.</div>`;
+  } else {
+    const fields = (data.missingFields || []).map(f => `<li>${f.label}: ${f.error}</li>`).join('');
+    resultEl.innerHTML = `<div class="warn"><strong>${data.whatsappMessage}</strong><ul>${fields}</ul></div>`;
+  }
+  window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+}
+
+fetch('/form-config').then(r => r.json()).then(cfg => {
+  config = cfg;
+  renderForm();
+});
+</script>
+</body>
+</html>

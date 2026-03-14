@@ -1,0 +1,12 @@
+{
+  "APPROVED_FOR_PAYMENT": {
+    "text": "Weryfikacja wstępna zakończona. Cena rozpoczęcia procesu: {{price}} PLN",
+    "buttons": ["Przelew na konto", "BLIK na telefon", "Płatność online"]
+  },
+  "INCOMPLETE": {
+    "text": "Formularz zawiera brakujące lub błędne dane. Popraw pola i spróbuj ponownie."
+  },
+  "PAID": {
+    "text": "Płatność została potwierdzona. Twój wniosek jest w trakcie realizacji."
+  }
+}
